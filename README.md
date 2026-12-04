@@ -7,7 +7,7 @@ Every directory under `plugins/` is a **complete, independent plugin**: its own 
 root, its own `skills/`, installed on its own. The spec is explicit that *"a plugin is a directory rooted
 at a single filesystem location"* — it defines no monorepo, no registry, and no multi-plugin index, and
 leaves discovery and distribution entirely to clients. So this repo does not pretend to be one unit.
-It is five plugins that happen to share a git remote, each installed by pointing an installer at its
+It is six plugins that happen to share a git remote, each installed by pointing an installer at its
 directory.
 
 There is no marketplace file here, and none is needed.
@@ -55,6 +55,37 @@ Both `recuerd0-*` plugins assume a working Recuerd0 CLI or MCP server is already
 carries a transport of its own. The complementary `recuerd0` plugin (the `remember` skill, for
 capturing memories in the first place) lives in
 [`maquina-app/rails-claude-code`](https://github.com/maquina-app/rails-claude-code).
+
+### `roda-security-auditor`
+
+Audits the security of **Roda/Rack apps on standalone ActiveRecord**: apps with no framework to
+fill in the defaults, where safety depends on which plugin options were set, the order things run
+in, and what each gem actually does. It reviews a PR, a merge, a branch or the pending diff:
+- **The project's own rules** first: a section of `CLAUDE.md`, a file, or memory ids it names.
+- **Then a catalog of twelve checks**:
+  - the request pipeline order;
+  - authorization;
+  - sessions (Roda's silent 30-day / 7-day-idle cookie defaults);
+  - tokens;
+  - one-time values claimed with one conditional `UPDATE`;
+  - brute force;
+  - second-factor enrollment;
+  - data at rest;
+  - logs;
+  - views;
+  - headers;
+  - who sees whose personal data.
+
+Two rules keep the findings honest:
+- **Gem behavior is read from the installed source and cited**, never recalled.
+- **Every attack is priced in numbers.** "Brute-forceable" is not a finding; "25 guesses per 3
+  minutes per account from a botnet" is.
+
+Findings come back by severity, with file:line and the fix. A **decision** severity covers what
+only the user can rule on. The audit changes no code until the user picks the fixes. Triggers on
+"audit security", a security review of a PR or branch, or a change to sign-in, sessions, tokens,
+routes, `config.ru`, Rack::Attack, migrations or logging. For Rails apps, use a Rails auditor
+instead.
 
 ### `rust-simplifier`
 
@@ -108,6 +139,13 @@ plugins/
 │           ├── SKILL.md
 │           └── assets/
 │               └── template.html
+├── roda-security-auditor/
+│   ├── plugin.json
+│   └── skills/
+│       └── audit-roda-security/
+│           ├── SKILL.md
+│           └── references/
+│               └── checks.md
 ├── rust-simplifier/
 │   ├── plugin.json
 │   └── skills/
@@ -126,7 +164,7 @@ plugins/
 
 A client loads `plugin.json`, walks `skills/` for directories holding a `SKILL.md`, and validates each
 against the [Agent Skills specification](https://agentskills.io/specification). Every path a plugin
-references resolves within its own plugin root. The layout above is flat because five skills need no
+references resolves within its own plugin root. The layout above is flat because six skills need no
 grouping — a client that walks the tree (equipr does, since 0.3.1) would equally accept
 `skills/<category>/<name>/SKILL.md`.
 
@@ -140,6 +178,7 @@ plugin. Each plugin is added as its own source, by its directory:
 equipr add https://github.com/mariochavez/skills#plugins/claude-md-auditor
 equipr add https://github.com/mariochavez/skills#plugins/recuerd0-canonical-memory
 equipr add https://github.com/mariochavez/skills#plugins/recuerd0-memory-graph
+equipr add https://github.com/mariochavez/skills#plugins/roda-security-auditor
 equipr add https://github.com/mariochavez/skills#plugins/rust-simplifier
 equipr add https://github.com/mariochavez/skills#plugins/swift-simplifier
 ```
@@ -154,6 +193,8 @@ recuerd0-canonical-memory    plugin
   recuerd0-canonical-memory  1.0.0  1 skill
 recuerd0-memory-graph        plugin
   recuerd0-memory-graph      1.0.0  1 skill
+roda-security-auditor        plugin
+  roda-security-auditor      0.1.0  1 skill
 rust-simplifier              plugin
   rust-simplifier            0.1.0  1 skill
 swift-simplifier             plugin
@@ -192,6 +233,8 @@ ln -s "$PWD/plugins/recuerd0-canonical-memory/skills/recuerd0-canonical-memory" 
       ~/.claude/skills/recuerd0-canonical-memory
 ln -s "$PWD/plugins/recuerd0-memory-graph/skills/recuerd0-memory-graph" \
       ~/.claude/skills/recuerd0-memory-graph
+ln -s "$PWD/plugins/roda-security-auditor/skills/audit-roda-security" \
+      ~/.claude/skills/audit-roda-security
 ln -s "$PWD/plugins/rust-simplifier/skills/simplify-rust" \
       ~/.claude/skills/simplify-rust
 ln -s "$PWD/plugins/swift-simplifier/skills/simplify-swift" \

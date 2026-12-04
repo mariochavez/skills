@@ -1,0 +1,15 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "roda-security-auditor",
+  "version": "0.1.0",
+  "description": "Audits the security of Roda/Rack apps on standalone ActiveRecord against the project's own rules, with attack scenarios priced in numbers and every claim checked in the installed gem's source.",
+  "author": {
+    "name": "Mario Alberto Chávez",
+    "email": "mario.chavez@gmail.com",
+    "url": "https://github.com/mariochavez"
+  },
+  "homepage": "https://github.com/mariochavez/skills/tree/main/plugins/roda-security-auditor",
+  "repository": "https://github.com/mariochavez/skills",
+  "license": "MIT",
+  "keywords": ["roda", "rack", "security", "audit", "activerecord", "authentication"]
+}
