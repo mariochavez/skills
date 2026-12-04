@@ -1,7 +1,7 @@
 # Checks
 
-Each section says what to read, what goes wrong and how to prove it. Run only the sections the diff
-touches. Every claim about a gem's behavior cites the installed source.
+Each section says what to read, what goes wrong and how to prove it. Run the sections the diff
+touches.
 
 ## 1. Request pipeline order
 
@@ -19,8 +19,8 @@ touches. Every claim about a gem's behavior cites the installed source.
   5. public branches (sign-in, setup, invitation links);
   6. the user check (`require_user!` or equivalent);
   7. everything else.
-- A branch mounted **before** the CSRF checks must authenticate with something a browser can't
-  send cross-site (a bearer header, an HMAC signature), and must never read the session.
+- A branch mounted **before** the CSRF checks authenticates with something only the caller holds (a
+  bearer header, an HMAC signature) and leaves the session cookie unread.
 - `sec_fetch_site_csrf`: read `check_request_methods` (GET/HEAD are not checked) and the allowed
   values (`same-origin` only by default; `allow_missing`, `allow_same_site` and `allow_none` widen
   them). With `allow_missing: true`, a `route_csrf` token check must run when the header is absent.
@@ -31,9 +31,9 @@ a token (403), and with a valid token (passes).
 
 ## 2. Authorization
 
-- No state change on GET that another origin could trigger and that matters to someone else, such
-  as recording an audit event (a cross-site `<img>` can do it). Lazy creation scoped to the
-  caller's own session (generating its enrollment secret) is fine.
+- GET is read-only for anything that matters to someone else: an audit event recorded on GET can be
+  triggered by a cross-site `<img>`. Lazy creation scoped to the caller's own session (generating
+  its enrollment secret) is fine.
 - Every mutating route calls the policy check with the subject when ownership matters (a
   maintainer may revoke only their own token).
 - A **public** branch that also hosts privileged actions (an invitation link plus the owner's
@@ -65,12 +65,12 @@ a token (403), and with a valid token (passes).
 ## 4. Tokens
 
 - Stored only as a digest: an HMAC with a key derived from the app secret (a stolen database alone
-  can't test guesses), or a slow hash. Never plaintext, never reversible encryption.
+  can't test guesses), or a slow hash: one-way only.
 - Looked up by digest and compared in constant time.
 - At least 128 bits of randomness. A visible prefix (`xyz_pat_`) is fine and helps scrubbing.
 - Shown once: through the flash (it must live in an encrypted cookie) or the create response,
   with the page kept out of Turbo's cache (`turbo-cache-control: no-cache`).
-- Revocation and expiry checked in the lookup scope, not after it.
+- Revocation and expiry live in the lookup scope itself.
 
 ## 5. One-time values
 
@@ -86,44 +86,48 @@ OTP time steps, recovery codes, invitation acceptances, password-reset tokens:
   attributes through the model.
 - TOTP: reject a step at or before the last used one (ROTP `verify(..., after:)` drops timecodes
   `<= after`), and claim the step atomically.
-- A unique index backs anything that must not be created twice (one account per invited email).
+- A unique index backs anything that exists once per key (one account per invited email).
 
 ## 6. Brute force
 
-- Map every `Rack::Attack` throttle to the **real** path, verb and field it guards. A renamed
-  route or field silently disables a throttle.
-- Discriminators that read the body rescue `Rack::BadRequest`. Otherwise a malformed body raises
-  outside the app's error handler, and its raw message (which quotes user input) reaches the
-  server log.
-- **Price the distributed attacker.** Per-IP limits don't bind a botnet; per-account limits do.
-  Compute guesses per account per day from the per-account limits alone, then the success odds:
-  - TOTP with ±1 step drift accepts 3 of 10^6 codes;
-  - per-session caps multiply by sign-ins allowed per window.
-- **Price the attack over 30 days and a year, not only per day:** 0.3% a day is 65% a year.
-- A per-account **lock must expire** and must not be triggerable without the first factor.
-  Otherwise anyone who knows an email can lock its owner out.
-- **Does a repeated lock escalate?** A fixed lock only sets the rate. Doubling it (with a cap,
-  reset by a success) bounds the total.
-- **Is there a way out for the real person?** With the first factor, an attacker can renew a
-  capped lock forever. If the lock also refuses the recovery path and nobody can clear it, the
-  account (the owner's included) is gone for as long as they like. Let an unguessable recovery code
-  through the lock (its success ends it), or give an administrator an audited unlock.
-- **An exception path must not carry the locked factor.** When a lock lets one kind of credential
-  through (recovery codes), trace the switch: the request that skips the lock must be verified
-  only by the exception's own check. A form that sends both fields, or an empty exception field,
-  must not reach the locked verifier. Then price guessing the exception itself (keyspace x unused
-  codes x the per-account rate).
-- **Texts follow the policy.** Messages, emails and audit sentences must not hard-code a duration
-  or count the policy varies ("wait 15 minutes" is false once locks double). Store the value with
-  the event, and give events recorded before the change a default that is true for them.
-- **Decide thresholds on the database value.** `increment!` adds in SQL, but the attribute it
-  leaves is the loaded value plus one. Two requests racing from 8 both see 9, and a `% 10` lock
-  never fires. Read the value back (`update_counters` then `pick`, or `UPDATE … RETURNING`) and
-  decide on that. State whether two requests can interleave in this app (several processes,
-  threads, or I/O that yields between load and increment).
-- Alerts repeat: `count % N == 0`, not `count == N` (fires once, then silence).
-- Same answer and similar timing for an unknown account and a wrong password (Rails
+### Throttles and counters
+
+- Map every `Rack::Attack` throttle to the **real** path, verb and field it guards: a renamed
+  route or field silently disables it.
+- Discriminators that read the body rescue `Rack::BadRequest`, so a malformed body stays inside
+  the app's error handler and its raw message (which quotes user input) stays out of the server log.
+- **Decide thresholds on the database value.** `increment!` adds in SQL but leaves the loaded value
+  plus one: two requests racing from 8 both see 9, and a `% 10` lock is stepped over. Read the value
+  back (`update_counters` then `pick`, or `UPDATE … RETURNING`) and decide on that. State whether
+  requests can interleave here (processes, threads, I/O that yields between load and increment).
+- Alerts repeat: `count % N == 0` fires every N; `count == N` fires once.
+- An unknown account and a wrong password get the same answer and similar timing (Rails
   `authenticate_by` hashes a dummy password for unknown accounts).
+
+### Pricing
+
+- **Price the distributed attacker.** Per-account limits bind a botnet; per-IP limits only slow one
+  address. From the per-account limits alone, compute guesses per account per day, then the odds:
+  - TOTP with ±1 step drift accepts 3 of 10^6 codes;
+  - per-session caps multiply by the sign-ins allowed per window.
+- Give the odds per day, per 30 days and per year: 0.3% a day is 65% a year.
+
+### Locks
+
+- **A lock expires, and only the first factor can trigger it,** so an email address alone locks
+  nobody out.
+- **A repeated lock escalates.** Doubling each lock in a row (capped, reset by a success) bounds the
+  total; a fixed lock only sets the rate.
+- **The real person always has a way out.** With the first factor, an attacker can renew a capped
+  lock forever, the owner's included. Let an unguessable recovery code through the lock (its
+  success ends it), or give an administrator an audited unlock.
+- **An exception reaches only its own verifier.** When a lock lets one credential through
+  (recovery codes), trace the switch: the request that skips the lock is checked by the exception's
+  verifier alone, whatever else the form sends (both fields, an empty exception field). Then price
+  guessing the exception: keyspace × unused codes × the per-account rate.
+- **Texts follow the policy.** Messages, emails and audit sentences take durations and counts from
+  the policy ("locked for 60 minutes"), stored with the event; events recorded before the change get
+  a default that is true for them.
 
 ## 7. Second-factor enrollment
 
@@ -151,7 +155,8 @@ OTP time steps, recovery codes, invitation acceptances, password-reset tokens:
 
 ## 9. Logs
 
-- Allowlisted keys only. Bodies, params, headers, cookies and query strings never reach the log.
+- Allowlisted keys only: ids, statuses, timings, counts. Bodies, params, headers, cookies and query
+  strings stay out.
 - **Secrets in URL paths** (invitation links, reset links) are scrubbed by an explicit pattern for
   the app's token prefixes. A generic "long random string" rule that happens to match today
   breaks when a prefix or length changes. A test requests the real path and asserts the token is
@@ -163,18 +168,18 @@ OTP time steps, recovery codes, invitation acceptances, password-reset tokens:
 ## 10. Views
 
 - `grep -rn "<%==" app/views`: each hit is a rendered partial, a CSRF tag, a trusted icon, a
-  captured block or generated markup (a QR SVG). Never a model attribute or a param.
+  captured block or generated markup (a QR SVG). Model attributes and params always go through `<%=`.
 - Herb's `SecurityValidator`: ERB in an attribute name, or an unquoted attribute value, fails at
   boot when templates are precompiled. Quote every value.
 - `href` from user data: only `http(s)` URLs (validate on save).
 
 ## 11. Headers
 
-- CSP: `default-src 'self'`; scripts by hash, never `'unsafe-inline'` or `'unsafe-eval'` (with
+- CSP: `default-src 'self'`; `script-src` is `'self'` plus hashes only (with
   Turbo Drive, prefer hashes to per-request nonces: Drive keeps the first page's CSP);
   `object-src 'none'`, `base-uri 'none'`, `form-action 'self'`, `frame-ancestors 'none'`.
-- `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin` (tokens in URLs must not leak
-  through Referer), COOP and CORP `same-origin`, a restrictive `Permissions-Policy`.
+- `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin` (tokens in URLs stay on
+  this origin), COOP and CORP `same-origin`, a restrictive `Permissions-Policy`.
 - Production only: HSTS and `upgrade-insecure-requests`.
 - Host allowlist on (`host_authorization`); confirm the reverse proxy forwards the client Host.
 
