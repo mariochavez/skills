@@ -1,68 +1,56 @@
 ---
 name: audit-roda-security
 description: >
-  Audits the security of a Roda/Rack app on standalone ActiveRecord (no Rails): a PR, a merge, a
-  branch or the pending diff, against the project's own security rules and a catalog of checks.
-  Use when asked to "audit security", review a PR or branch for security, or check auth; and
-  before finishing any change to sign-in, sessions, tokens, routes, config.ru, Rack::Attack,
-  migrations or logging in a Roda app.
+  Security audit of a Roda/Rack app on standalone ActiveRecord (no Rails): a PR, merge, branch or
+  diff, checked against the project's own rules and a catalog of checks. Use for "audit security",
+  a security review, or a change to sign-in, sessions, tokens, routes, Rack::Attack, migrations or
+  logging.
 ---
 
 # Roda Security Auditor
 
 Find the security defects a change adds or exposes, and prove each one, in a Rack app where no
 framework fills in the defaults: Roda plugins, standalone ActiveRecord, hand-wired middleware.
-For a Rails app, use a Rails auditor instead.
+Rails apps belong to a Rails auditor.
 
 ## Principles
 
-- **The project's rules come first.** Its instruction file or memory store holds rules it set for
-  itself. Check those before the catalog, and never relax one in a finding.
-- **Read the gem, never recall it.** Plugin defaults, option names and the request methods a check
-  covers come from the installed source (`bundle exec gem contents <gem>`), with the line cited.
-  A Roda default that nobody set is a finding waiting to happen.
-- **Price the attack.** "Brute-forceable" is not a finding. "25 guesses per 3 minutes per account
-  from a botnet, about 3.6% per day" is.
-- **Order is security.** In Rack and Roda, what runs before what (middleware, CSRF checks, mounted
-  branches, the user check) decides who is protected. Trace the real order.
-- **One-time means one row changed.** Anything used once is claimed with a conditional UPDATE whose
-  row count is checked.
-- **Report, then fix.** An audit changes no code until the user picks the fixes.
+- **Project rules first.** The rules the project set for itself are checked before the catalog,
+  and every finding upholds them as written.
+- **Read the gem.** Every plugin default, option and behavior you rely on comes from the installed
+  source (`bundle exec gem contents <gem>`), cited by file:line. An unset Roda default is a
+  finding waiting to happen.
+- **Price the attack.** A finding states its odds: "25 guesses per 3 minutes per account from a
+  botnet, about 3.6% per day".
+- **Order is security.** What runs before what (middleware, CSRF checks, mounted branches, the
+  user check) decides who is protected. Trace the real order.
+- **One-time means one row changed.** Anything used once, or gated by a count, is decided by a
+  conditional UPDATE and its row count.
+- **Report, then fix.** The audit ends with a report; code changes wait for the user's pick.
 
 ## Process
 
-1. **Scope.** Pin the target first: record `git rev-parse <target>` and audit that SHA
-   (`git diff <base>...<sha>`). A branch can be rebased under you; if it moves, say so in the report.
-   The target can be a PR (`gh pr diff`), a merge (`<merge>^1..<merge>`), a branch or the working
-   tree. Read every changed file under `app/`, `lib/`, `config/`, `db/` and `config.ru`. Note the
-   app's concurrency model (processes, threads, reactor yields): it decides which races are live.
-2. **Project rules.** Find the project's security rules: a section of `CLAUDE.md`/`AGENTS.md`, a
-   file it names, or memory ids it says to fetch (through the memory tool it names). Cite both the
-   id you were given and the version you actually read. Check every rule the diff touches. If it
-   keeps pending security items keyed by trigger ("when webhooks land…"), list the items whose
-   trigger this diff fires.
-3. **Dependencies.** If `Gemfile.lock` changed, run `bundle install` first. For each plugin or gem
-   the diff leans on, read the relevant source and note the file:line you relied on.
-4. **Checks.** Use the index below to pick the sections the diff touches, and run them from
+1. **Scope.** Pin the target with `git rev-parse` and audit that SHA (`git diff <base>...<sha>`,
+   `<merge>^1..<merge>`, `gh pr diff`). If the branch moves, say so. Read every changed file under
+   `app/`, `lib/`, `config/`, `db/` and `config.ru`, and note the concurrency model (processes,
+   threads, reactor yields): it decides which races are live.
+2. **Project rules.** Read the rules the instruction file points to (a section, a file, or memory
+   ids fetched through the memory tool it names), at their latest version, and cite the id and
+   version read. Check each rule the diff touches, and list pending items whose trigger it fires.
+3. **Dependencies.** After a `Gemfile.lock` change, run `bundle install` first.
+4. **Checks.** Pick the sections the diff touches from the index, and run them from
    `references/checks.md`.
-5. **Gate.** Run the project's CI or test command and report the result as-is.
+5. **Gate.** Run the project's CI and report its result as-is.
 6. **Report.**
-   - A header with:
-     - the audited SHA;
-     - the gate result;
-     - the rules and pending items fetched (ids and versions);
-     - the status of each pending item this diff fires.
-   - Findings, most severe first:
+   - Header: audited SHA, gate result, rules read (ids and versions), status of each fired item.
+   - Findings, most severe first, each with file:line, the scenario with numbers, and the fix:
      - **critical**: exploitable now without credentials;
      - **medium**: exploitable now, with a precondition an attacker can plausibly get;
-     - **low**: latent (it needs a config or deployment change), or it only affects availability
-       or usability;
-     - **decision**: something only the user can rule on, such as a lock policy or who may see
-       which personal data.
-   - Each finding gives file:line, the scenario with numbers, and the fix.
-   - Then the rules and checks that held, briefly, so the reader knows what was covered.
-7. **Record.** When the user agrees, new pending items and decisions go wherever the project keeps
-   its rules, in the same place and format.
+     - **low**: latent (needs a config or deployment change), or availability and usability only;
+     - **decision**: only the user can rule on it (a lock policy, who sees whose personal data).
+   - What held, briefly, so the reader knows what was covered.
+7. **Record.** Once the user agrees, new pending items and decisions go where the project keeps its
+   rules, in the same format.
 
 ## Index
 
@@ -72,9 +60,8 @@ For a Rails app, use a Rails auditor instead.
 | A route that changes state; roles, policies | 2. Authorization |
 | Sign-in, sign-out, session cookie or rows | 3. Sessions |
 | Any token: API, invitation, session, reset | 4. Tokens |
-| OTP steps, recovery codes, invitations, anything used once | 5. One-time values |
-| Counters, thresholds, any check-then-act | 5. One-time values and 6. Brute force |
-| `Rack::Attack`, a lockout, failure counters, alerts | 6. Brute force |
+| OTP steps, recovery codes, invitations, check-then-act | 5. One-time values |
+| Rack::Attack, failure counters, alerts, locks and their exceptions, lock texts | 6. Brute force |
 | Second-factor enrollment | 7. Second-factor enrollment |
 | A migration or a new model attribute | 8. Data at rest |
 | Logging, error handlers, a secret in a URL | 9. Logs |
