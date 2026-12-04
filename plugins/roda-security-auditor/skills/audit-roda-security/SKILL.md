@@ -38,7 +38,9 @@ For a Rails app, use a Rails auditor instead.
    app's concurrency model (processes, threads, reactor yields): it decides which races are live.
 2. **Project rules.** Find the project's security rules: a section of `CLAUDE.md`/`AGENTS.md`, a
    file it names, or memory ids it says to fetch (through the memory tool it names). Cite both the
-   id you were given and the version you actually read. Check every rule the diff touches. If it
+   id you were given and the version you actually read. If a write to those rules is still in
+   flight, wait for it and read the result: auditing against the previous version misses the
+   decisions that write records. Check every rule the diff touches. If it
    keeps pending security items keyed by trigger ("when webhooks land…"), list the items whose
    trigger this diff fires.
 3. **Dependencies.** If `Gemfile.lock` changed, run `bundle install` first. For each plugin or gem
@@ -61,6 +63,7 @@ For a Rails app, use a Rails auditor instead.
        which personal data.
    - Each finding gives file:line, the scenario with numbers, and the fix.
    - Then the rules and checks that held, briefly, so the reader knows what was covered.
+   - A clean audit is a valid result: say "no findings" plainly and still list what held.
 7. **Record.** When the user agrees, new pending items and decisions go wherever the project keeps
    its rules, in the same place and format.
 
@@ -75,6 +78,7 @@ For a Rails app, use a Rails auditor instead.
 | OTP steps, recovery codes, invitations, anything used once | 5. One-time values |
 | Counters, thresholds, any check-then-act | 5. One-time values and 6. Brute force |
 | `Rack::Attack`, a lockout, failure counters, alerts | 6. Brute force |
+| An exception to a lock (recovery codes, admin unlock), user-facing lock texts | 6. Brute force |
 | Second-factor enrollment | 7. Second-factor enrollment |
 | A migration or a new model attribute | 8. Data at rest |
 | Logging, error handlers, a secret in a URL | 9. Logs |

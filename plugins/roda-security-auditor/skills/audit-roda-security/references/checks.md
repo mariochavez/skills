@@ -104,6 +104,18 @@ OTP time steps, recovery codes, invitation acceptances, password-reset tokens:
   Otherwise anyone who knows an email can lock its owner out.
 - **Does a repeated lock escalate?** A fixed lock only sets the rate. Doubling it (with a cap,
   reset by a success) bounds the total.
+- **Is there a way out for the real person?** With the first factor, an attacker can renew a
+  capped lock forever. If the lock also refuses the recovery path and nobody can clear it, the
+  account (the owner's included) is gone for as long as they like. Let an unguessable recovery code
+  through the lock (its success ends it), or give an administrator an audited unlock.
+- **An exception path must not carry the locked factor.** When a lock lets one kind of credential
+  through (recovery codes), trace the switch: the request that skips the lock must be verified
+  only by the exception's own check. A form that sends both fields, or an empty exception field,
+  must not reach the locked verifier. Then price guessing the exception itself (keyspace x unused
+  codes x the per-account rate).
+- **Texts follow the policy.** Messages, emails and audit sentences must not hard-code a duration
+  or count the policy varies ("wait 15 minutes" is false once locks double). Store the value with
+  the event, and give events recorded before the change a default that is true for them.
 - **Decide thresholds on the database value.** `increment!` adds in SQL, but the attribute it
   leaves is the loaded value plus one. Two requests racing from 8 both see 9, and a `% 10` lock
   never fires. Read the value back (`update_counters` then `pick`, or `UPDATE … RETURNING`) and

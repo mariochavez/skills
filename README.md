@@ -194,7 +194,7 @@ recuerd0-canonical-memory    plugin
 recuerd0-memory-graph        plugin
   recuerd0-memory-graph      1.0.0  1 skill
 roda-security-auditor        plugin
-  roda-security-auditor      0.1.0  1 skill
+  roda-security-auditor      0.2.0  1 skill
 rust-simplifier              plugin
   rust-simplifier            0.1.0  1 skill
 swift-simplifier             plugin
