@@ -1,6 +1,6 @@
 ---
 name: claude-md-auditor
-description: Audit, optimize, and maintain CLAUDE.md (or AGENTS.md) instruction files for AI coding agents. Use this skill whenever the user wants to review, trim, or improve a CLAUDE.md or AGENTS.md file, asks whether their instruction file is too long, wants to reduce token usage in their AI context, or says something like "review my CLAUDE.md", "optimize my agent instructions", "my context file is getting bloated", or "help me clean up CLAUDE.md". Also triggers when the user pastes a CLAUDE.md and asks what to cut or improve.
+description: Audit, optimize, and maintain CLAUDE.md (or AGENTS.md) instruction files for AI coding agents. Use this skill whenever the user wants to review, trim, or improve a CLAUDE.md or AGENTS.md file, asks whether their instruction file is too long, wants to reduce token usage in their AI context, wants to re-check their instructions after a model upgrade, or says something like "review my CLAUDE.md", "optimize my agent instructions", "my context file is getting bloated", or "help me clean up CLAUDE.md". Also triggers when the user pastes a CLAUDE.md and asks what to cut or improve.
 ---
 
 # CLAUDE.md Auditor
@@ -9,40 +9,46 @@ This skill helps review and optimize CLAUDE.md (or AGENTS.md) files — the inst
 
 ## Why this matters
 
-CLAUDE.md content is injected between the system prompt and the first user message on **every single request**. Bad lines don't sit idle — they dilute the agent's attention across everything it produces. The file sits at the apex of a leverage cascade: a bad instruction multiplies through every plan, every implementation, and every line of code.
+CLAUDE.md content is injected between the system prompt and the first user message on **every single request**. The file sits at the apex of a leverage cascade: a bad instruction multiplies through every plan, every implementation, and every line of code. It fails in two opposite ways, and an audit looks for both:
 
-Key research findings to keep in mind:
-- Context files can **reduce** agent success rates while increasing token costs by 20%+ when they're bloated or generic
-- LLMs can follow roughly 150–200 instructions reliably; Claude Code's system prompt already uses ~50
-- Claude Code wraps CLAUDE.md content with a note that it "may or may not be relevant" — bloated files get actively skimmed
-- The **Maximum Effective Context Window** for instructions is far smaller than advertised limits
+- **Diluted.** Descriptive or generic lines spread the agent's attention. Context files can *reduce* agent success rates while raising token costs by 20%+ when they are bloated, and Claude Code wraps CLAUDE.md with a note that it "may or may not be relevant", so a bloated file gets skimmed.
+- **Over-applied.** Current models follow instructions closely. A rule written to push an older model (`IMPORTANT`, `NEVER`, a step-by-step script, a patch for a mistake the model no longer makes) now gets applied in places it was never meant for. Lines like this were written for a model, so they need re-auditing when the model changes.
 
 ## Audit Targets
 
 ### Size is a symptom, not the verdict — judge the class mix
 
-There is no line count that makes a file bad. A 7,000-token file of dated failure
-contracts, each tied to a real incident, is correct and must not be gutted; a
+There is no line count that makes a file bad. A 7,000-token file of project
+constraints, each tied to a real incident, is correct and must not be gutted; a
 2,000-token file of tech-stack tables and architecture tours is bloat. **Measure
 first, then classify (Step 2), and let the mix decide.** Report size as context,
 never as the finding.
 
-- **Token estimate:** ~1 token per 4 characters. Report it for every loaded file.
+- **Measured size:** in Claude Code, `/context` shows how much space the memory
+  files really take. Ask the user for that output, or tell them to run it. Without
+  it, estimate ~1 token per 4 characters and say it is an estimate.
 - **The one mechanical threshold:** Claude Code warns when a single memory file
   exceeds ~5% of the model's context window in characters, floor ~40,000 chars.
   State which files trip it before and after your proposed cuts.
 - **Prose paragraphs:** a block of 3+ lines of flowing prose is a candidate for
   compression — *unless* it is the "why" behind a rule. Narrative that explains
   why a bug happened is what stops someone re-introducing it; a rule stripped of
-  its reason gets overruled by the next person who thinks they know better.
+  its reason gets overruled by the next person who thinks they know better, and
+  applied too widely by the agent.
 - **Red flag that beats any line count:** the same guidance appearing in two
   loaded files, or a section that describes rather than directs.
 
-### The core question for every section
-**"Does this change what the agent does, or does it describe what the project is?"**
+### The two questions for every section
 
-- Behavioral → keep (changes actions, prevents bugs, encodes past failures)
-- Descriptive → cut or move to a referenced doc
+1. **"Does this change what the agent does, or does it describe what the project is?"**
+   Behavioral → candidate to keep. Descriptive → cut or move to a referenced doc.
+2. **The no-op test: "If this line were deleted, would the agent's output change?"**
+   If the agent would do the same thing from the code and its own defaults, the
+   line is a no-op and goes, however correct it is.
+
+The file should hold only what the agent cannot see from the code: a legacy
+service still reached indirectly, the exact command that runs the tests, a
+constraint whose violation looks fine in review.
 
 ---
 
@@ -60,24 +66,32 @@ everything that loads and note *when* each loads:
 | `CLAUDE.md` / `.claude/CLAUDE.md` | every session in this project |
 | `<subdir>/CLAUDE.md`, `.claude/rules/*.md` with `paths:` | only when working on matching files |
 | `.claude/skills/*/SKILL.md`, `~/.claude/skills/*/SKILL.md` | on invocation (description stays resident) |
+| `.claude/agents/*.md`, `~/.claude/agents/*.md` | on delegation (description stays resident) |
 
-Then check three things the per-file pass cannot see:
+Then check four things the per-file pass cannot see:
 
 1. **Scope fit.** Is content in an always-everywhere file actually specific to one
    repo? A project guide sitting in `~/.claude/CLAUDE.md` taxes every unrelated
    project. Move it to that repo — and if the repo has no CLAUDE.md, that is the
    finding.
-2. **Duplication against lazy skills.** Guidance that already lives in a skill may
-   not need to be resident. Weigh it against the safety-net rule below.
+2. **Duplication against lazy skills.** Every instruction should have one source
+   of truth. Guidance that already lives in a skill may not need to be resident.
+   Weigh it against the safety-net rule below.
 3. **Contradictions between loaded files.** These are the most damaging defect an
    audit can find, and they are invisible file-by-file: a skill saying
    `zsh -l -c 'bin/ci'` while CLAUDE.md says that shell is broken, or a skill
    saying "wait for CI" while the project disabled CI. Quote both sides. The more
    specific and more recently maintained file normally wins; confirm with the user
    rather than resolving it yourself.
+4. **Resident descriptions.** A model-invoked skill or subagent pays for its
+   description on every request and gives the agent one more option to weigh.
+   Flag descriptions that run to a paragraph, and skills that only the user ever
+   starts (a release, a deploy): those can be user-invoked
+   (`disable-model-invocation: true`) and cost nothing until called.
 
 ### Step 1: Measure
-Count total lines and estimate token usage. Report both upfront.
+Report lines and tokens for each loaded file upfront, and say whether the token
+figure is measured (`/context`) or estimated.
 
 ### Step 2: Classify every section
 
@@ -85,29 +99,83 @@ Go through each section and classify it as one of:
 
 | Type | Description | Action |
 |------|-------------|--------|
-| 🟢 **Critical behavioral** | Rules that prevent bugs/security issues, non-obvious gotchas, past failure lessons | Keep, protect |
-| 🟡 **Useful but verbose** | Correct content but too wordy, prose where a table would do | Compress |
-| 🔴 **Descriptive bloat** | Project description, tech stack list, philosophy, things inferrable from code | Cut or move to referenced doc |
+| 🟢 **Critical behavioral** | Project constraints that cause bugs or security issues if violated, non-obvious gotchas, lessons from failures that are facts about this codebase | Keep, protect |
+| 🟣 **Hard rule** | A "never" or "always" that must not be broken even once | Keep one plain sentence, and propose enforcement (see "Hard rules") |
+| 🟡 **Useful but verbose** | Correct content but too wordy, prose where a table would do | Compress the wording, keep the reason |
+| 🟤 **Procedure** | Step-by-step instructions for how to do a task | Replace with the goal, or move a real procedure to a skill |
+| ⚪ **Tool-checkable** | Formatting, lint, naming, anything a tool can verify | Set up the linter, hook or CI check, then cut |
+| ⚫ **Model patch** | A fix for how the agent itself once misbehaved, or a nudge like "think hard" | Retest; cut if the mistake does not come back |
+| 🔴 **Descriptive bloat** | Project description, tech stack list, folder structure, philosophy | Cut or move to referenced doc |
 | 🔵 **Human docs** | Readable explanations, "why OKLCH is good", onboarding text | Cut (belongs in README or docs/) |
 | 🟠 **Inferrable** | Patterns the agent can discover from the codebase itself | Cut |
 
-### Step 3: Produce the audit report
+**Telling 🟢 from ⚫.** Both look like "a lesson from a past failure". Ask whether
+the failure would also catch a competent engineer who is new to this codebase.
 
-Use this structure:
+- Yes → it is a fact about the project (money in integer cents, the non-standard
+  Tailwind folder, the MCP server that silently uses the wrong project). Protect it.
+- No, it is about how the agent behaved (stopped early, skipped the tests, added
+  comments everywhere, created files nobody asked for) → it was written for a
+  model that may no longer be the one running. Mark it **retest**: remove the
+  line, run a task that used to trigger the mistake, and restore it only if the
+  mistake comes back. Never delete these silently; list them for the user.
+
+Effort nudges ("think hard", "be thorough", "take your time") are ⚫ with no
+retest needed: effort is set with the effort level now, so cut them.
+
+### Step 3: Rewrite what stays
+
+A kept line is not finished until it reads the way a current model follows best:
+
+- **A plain sentence, without all-caps emphasis.** `IMPORTANT`, `MUST`, `NEVER`
+  in capitals make the agent apply the rule too widely. Keep the rule and drop
+  the shouting.
+- **A scope and a reason.** "In X, do Y, because Z." The reason tells the agent
+  where the rule stops.
+- **The target behavior, not only the prohibition.** Naming what not to do makes
+  the banned thing more prominent. Say what to do instead. Keep a prohibition
+  when the banned action is the whole point; then it is a hard rule.
+- **A leading word where one exists.** A short, widely understood term ("vertical
+  slice", "passwordless") carries more than a paragraph that describes it.
+- **One place per concept.** Keep a rule, its reason and its caveats under one
+  heading, so the agent never meets half of it.
+
+```
+# BEFORE
+IMPORTANT: ALWAYS use Current.user. NEVER query models directly!
+
+# AFTER
+Scope queries to `Current.user` in controllers, because an unscoped query
+returns other accounts' records. Jobs receive the user as an argument.
+```
+
+### Step 4: Produce the audit report
+
+Use this structure, leaving out any heading that has no entries:
 
 ```
 ## CLAUDE.md Audit Report
 
-**Current:** X lines / ~Y tokens
-**Target:** Z lines / ~W tokens  
-**Savings opportunity:** N lines
+**Current:** X lines / ~Y tokens (measured | estimated)
+**After proposed changes:** Z lines / ~W tokens
+
+### Contradictions and scope problems
+[both sides quoted] — which file should win, for the user to confirm
 
 ### 🔴 Cut these sections (saves ~N lines)
 [section name] — reason
-[section name] — reason
 
-### 🟡 Compress these sections (saves ~N lines)
-[section name] — current vs. compressed version side-by-side
+### 🟣 Hard rules to enforce
+[rule] — deny rule | hook | CI check, and the sentence that stays
+
+### 🟤 ⚪ Move out of CLAUDE.md
+[section name] — to a skill | linter | hook
+
+### ⚫ Retest these
+[line] — the mistake it patched, and a task that would show whether it returns
+
+### 🟡 Compress or reword these sections (saves ~N lines)
+[section name] — current vs. rewritten version side-by-side
 
 ### 🟢 Keep these sections
 [section name] — why it earns its place
@@ -116,9 +184,18 @@ Use this structure:
 [full rewritten file if feasible, or most impactful changes if very long]
 ```
 
-### Step 4: Offer the rewrite
+### Step 5: Offer the rewrite
 
 Always offer to produce the full revised file. For files under 200 lines, produce it. For longer files, produce the most impactful sections.
+
+Propose settings, hooks and CI checks in the report; create them only when the
+user asks, because they change what the agent is allowed to do.
+
+In Claude Code, also point the user to `/doctor prompt-audit`, which checks
+CLAUDE.md and skills against the model they are running and changes nothing
+until told to. It is worth rerunning, with this audit, after each model upgrade.
+This audit adds what that pass does not look at: the cascade, contradictions
+between loaded files, and index rows.
 
 ---
 
@@ -128,21 +205,27 @@ These categories justify tokens:
 
 **Non-obvious constraints that cause bugs if violated**
 - Money as integer cents (not floats) — the agent will use floats otherwise
-- Always scope queries to `Current.user` — security issue if missed
+- Scope queries to `Current.user` — security issue if missed
 - `status: :see_other` required for Turbo Morph actions — non-obvious Rails behavior
 
 **Project-specific tool setup with non-obvious gotchas**
 - MCP server: must call `switch_project` first or it silently uses wrong project
 - Tailwind file location being non-standard (`tailwind/` not `stylesheets/`)
-- Always wrap `execute_ruby` output in `puts` or get empty response
+- Wrap `execute_ruby` output in `puts` or get an empty response
+
+**The exact commands**
+- The command that runs the tests, the linter, the app. The agent cannot guess
+  `mise exec -- bin/ci` from the code.
 
 **Workflow gates that prevent wasted effort**
 - "Plan before coding — present plan, wait for approval"
 - "Ask which branch at session start"
 - "Run `bin/ci` before committing"
+- A gate is one sentence that says when to stop or check. The steps that follow
+  it are a procedure and are judged as one (Step 2).
 
-**Anti-patterns derived from real failures**
-- These are the most valuable lines in the file — each one represents a bug that happened
+**Anti-patterns that are facts about this project**
+- Each one represents a bug that happened here and would happen again to anyone
 - Never remove these without understanding the original failure
 
 **Cross-tool references via progressive disclosure**
@@ -157,10 +240,35 @@ These categories justify tokens:
 - Duplication between CLAUDE.md and a lazy skill is therefore sometimes *correct*.
   Flag it as a deliberate safety net, not as bloat — and check the two copies say
   the same thing (Step 0.3).
+- Resident is not the same as enforced. See "Hard rules".
 
 ---
 
-## What gets cut
+## Hard rules: a sentence is not a guarantee
+
+A "never" or "always" in CLAUDE.md is still up to the model, and so is a skill.
+For each hard rule, ask: **if the agent gets this wrong once, can it be taken
+back?** If not, the rule needs something outside the model to hold it.
+
+| Rule shape | Enforce with |
+|------------|--------------|
+| Never read or edit a file (`.env`, credentials, acceptance tests) | `permissions.deny` in `.claude/settings.json` |
+| Never run a command that cannot be undone (`git reset --hard`, `npm publish`, merging a PR) | `permissions.deny`; it is checked before anything else |
+| Something has to happen before the agent stops or commits (run the checks, no AI attribution in the commit message) | A hook (`Stop`, `PreToolUse`) or a git hook |
+| Must hold for merged code (formatting, lint, tests pass) | Linter, formatter, CI check |
+| Needs judgment (scope queries to the current user, money in cents) | Stays a sentence with its reason; add a test or lint rule if one can express it |
+
+- Keep one plain sentence in CLAUDE.md as well. The agent plans better when it
+  knows the rule exists, and auto mode's classifier reads the file too.
+- A Bash deny rule matches the command text only, so `git checkout -- *` does
+  not stop `git checkout .` or a `sh -c` wrapper. Where that gap matters, say so
+  and prefer a hook or a CI check.
+- Once a linter, formatter or hook covers a rule completely, the CLAUDE.md copy
+  of a formatting or style rule is a no-op and can go.
+
+---
+
+## What gets cut or moved
 
 **Project description / philosophy**
 ```
@@ -173,8 +281,8 @@ over prediction. No complex categories, no forecasting anxiety.
 Resto — Rails 8.1 personal finance app (Kakeibo method). Bilingual (es/en).
 ```
 
-**Standard tech stack listings**
-The agent reads the Gemfile. Don't list Rails, Hotwire, Tailwind, Chart.js, SQLite — the agent will find them. Only list **non-obvious** stack choices:
+**Standard tech stack listings and folder tours**
+The agent reads the Gemfile and the tree, and a written copy goes out of date. Don't list Rails, Hotwire, Tailwind, Chart.js, SQLite — the agent will find them. Only list **non-obvious** stack choices:
 ```
 # BEFORE (too much)
 | Framework | Rails 8.1 |
@@ -203,6 +311,30 @@ Colors: OKLCH format in @theme → use semantic utilities (bg-resto-400, text-su
 
 **Patterns the agent gets right from context**
 If you've never seen the agent make a mistake with Rails strong params syntax, don't document correct strong params syntax. Trust the model's training; reserve CLAUDE.md for what it gets *wrong* in *your* codebase.
+
+**Step-by-step procedures**
+The agent can choose the steps when it knows the goal, and a script gets followed
+even where it does not fit. Keep the goal and any gate; move a real procedure
+(a release, a deploy, a data migration) to a skill.
+```
+# BEFORE (9 lines)
+## Adding a feature
+1. Create a branch from main
+2. Write the migration
+3. Write the model and its tests
+...
+9. Open a PR
+
+# AFTER (2 lines)
+Present a plan and wait for approval before coding.
+Run `mise exec -- bin/ci` before committing; a feature is done when it passes.
+```
+
+**Sediment**
+Lines added one at a time after one bad session, by different people, each
+reasonable alone. Look for rules that repeat each other in different words, rules
+about an edge case that no longer exists, and model patches (Step 2). Merge,
+retest or cut.
 
 **Index rows that grew into summaries** (the most common late-stage bloat)
 
@@ -240,60 +372,23 @@ Extensive tool invocation examples belong in `docs/DEVELOPMENT.md`, not the root
 
 # AFTER (3 lines)
 ### Rails MCP Server
-Always call switch_project first: railsMcpServer:switch_project project_name: "X"
+Call switch_project first: railsMcpServer:switch_project project_name: "X"
 Full tool reference → docs/DEVELOPMENT.md
 ```
 
 ---
 
-## Mac's Rails project patterns (apply contextual knowledge)
-
-Mac's projects share a common structure. When auditing his CLAUDE.md files, apply these project-specific heuristics:
-
-**Standard stack (inferrable, don't document)**
-- Rails 8.1, Hotwire, Tailwind CSS 4, SQLite, Solid trio, Kamal 2 — agent discovers from the Gemfile
-- Standard maquina_components UI patterns — owned by the `maquina-ui-standards`
-  agent; Ruby/Rails structure by `rails-simplifier`, Stimulus by `better-stimulus`.
-  If a rule belongs to one of those agents, cut it from CLAUDE.md and point at the agent.
-
-**Toolchain (non-obvious, keep — and keep consistent across files)**
-- Commands run through **mise** (`mise exec -- bin/ci`); a `zsh -l -c` wrapper falls
-  back to system Ruby and breaks bundler. Any file still saying `zsh -l -c` is a
-  contradiction to fix, not a style difference.
-- Where CI is local-only (`bin/ci` + `gh signoff`, GitHub Actions off), "wait for CI"
-  in any loaded file is actively wrong — it makes the agent block forever.
-- No AI attribution in commits — safety-class rule, always resident, never migrated.
-
-**Non-obvious, worth keeping**
-- Any passwordless auth setup (not Devise — agent will assume Devise)
-- Any non-standard file locations (e.g., `tailwind/` vs `stylesheets/`)
-- Money as integer cents — always worth keeping, always causes float bugs
-- `Current.user` scoping — always keep, security-critical
-- MCP `switch_project` requirement — keep, causes silent failures if missed
-- I18n requirement when app is bilingual — keep
-
-**Fizzy / Recuerd0 tool integrations**
-- Keep tool invocation shortcuts, but compress the examples table into a pointer to docs
-- The "workspace is pre-configured" note is worth 1 line — keep
-
-**Session workflow**
-- "Ask which branch at session start" + the development cycle are high-value behavioral instructions — keep, but compress prose into numbered list
-
-**Progressive disclosure index**
-- The `docs/` and memory-id tables are the right pattern — keep them, but enforce the
-  ≤15-word row budget. These tables are exactly where bloat accumulates unnoticed,
-  because every individual row addition looks reasonable.
-
----
-
 ## Compression patterns
+
+Compress the wording, never the reason or the scope.
 
 Convert prose → table: multi-sentence descriptions become one row
 Convert table → one-liner: 2-column tables with obvious values become `key: value` inline
-Remove explanatory columns: "Why" columns in tables are for humans; cut if it's obvious
+Remove columns that restate the obvious: keep a "Why" column when it holds the reason a rule exists
 Merge related rules: Two related anti-patterns can share a row
+Swap a description for its leading word: "build one thin end-to-end path first" → "vertical slice"
 
-**Aggressive one-liner compression:**
+**Aggressive one-liner compression** (for preferences and defaults, where no reason is lost):
 ```
 # BEFORE (4 lines)
 ### Turbo Preference
@@ -304,6 +399,15 @@ Merge related rules: Two related anti-patterns can share a row
 # AFTER (1 line)
 Turbo: default to Morph full-page; Frames only for inline edits/modals; Streams for multi-element updates.
 ```
+
+---
+
+## Project-specific heuristics
+
+When the file under audit belongs to one of Mac's Rails projects, read
+`references/mac-rails-projects.md` before classifying. It lists which stack
+choices are inferrable, which toolchain rules are non-obvious, and which rules
+are safety-class in those projects.
 
 ---
 

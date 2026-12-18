@@ -126,7 +126,9 @@ plugins/
 │   ├── plugin.json
 │   └── skills/
 │       └── claude-md-auditor/
-│           └── SKILL.md
+│           ├── SKILL.md
+│           └── references/
+│               └── mac-rails-projects.md
 ├── recuerd0-canonical-memory/
 │   ├── plugin.json
 │   └── skills/
@@ -188,7 +190,7 @@ Each `add` reports what it resolved, and `equipr list` shows it again later:
 ```console
 $ equipr list
 claude-md-auditor            plugin
-  claude-md-auditor          1.0.0  1 skill
+  claude-md-auditor          1.1.0  1 skill
 recuerd0-canonical-memory    plugin
   recuerd0-canonical-memory  1.0.0  1 skill
 recuerd0-memory-graph        plugin
