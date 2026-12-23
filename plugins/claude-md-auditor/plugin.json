@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "claude-md-auditor",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Audit, optimize, and maintain CLAUDE.md and AGENTS.md instruction files, maximizing behavioral signal per token.",
   "author": {
     "name": "Mario Alberto Chávez",

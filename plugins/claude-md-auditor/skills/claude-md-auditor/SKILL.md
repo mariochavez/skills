@@ -68,7 +68,7 @@ everything that loads and note *when* each loads:
 | `.claude/skills/*/SKILL.md`, `~/.claude/skills/*/SKILL.md` | on invocation (description stays resident) |
 | `.claude/agents/*.md`, `~/.claude/agents/*.md` | on delegation (description stays resident) |
 
-Then check four things the per-file pass cannot see:
+Then check five things the per-file pass cannot see:
 
 1. **Scope fit.** Is content in an always-everywhere file actually specific to one
    repo? A project guide sitting in `~/.claude/CLAUDE.md` taxes every unrelated
@@ -88,6 +88,12 @@ Then check four things the per-file pass cannot see:
    Flag descriptions that run to a paragraph, and skills that only the user ever
    starts (a release, a deploy): those can be user-invoked
    (`disable-model-invocation: true`) and cost nothing until called.
+5. **Key rules that reach the agent only by relay.** Where several agents work
+   together, a rule that lives only in an orchestrator's prompt, or that one agent
+   is expected to pass to another, is not loaded for the agent that needs it.
+   Put it in a file that agent loads. The same setups are where a line such as
+   "weigh another agent's objection on its merits before you stop for it" earns
+   its place, because current models tend to defer to other agents.
 
 ### Step 1: Measure
 Report lines and tokens for each loaded file upfront, and say whether the token
@@ -102,7 +108,8 @@ Go through each section and classify it as one of:
 | 🟢 **Critical behavioral** | Project constraints that cause bugs or security issues if violated, non-obvious gotchas, lessons from failures that are facts about this codebase | Keep, protect |
 | 🟣 **Hard rule** | A "never" or "always" that must not be broken even once | Keep one plain sentence, and propose enforcement (see "Hard rules") |
 | 🟡 **Useful but verbose** | Correct content but too wordy, prose where a table would do | Compress the wording, keep the reason |
-| 🟤 **Procedure** | Step-by-step instructions for how to do a task | Replace with the goal, or move a real procedure to a skill |
+| 🟤 **Procedure** | Step-by-step instructions for how to do a task | Replace with the goal and the way to check it, or move a real procedure to a skill |
+| 🔶 **Working-style tuning** | How much to test, how far to go beyond the request, when to report progress | Keep while it fits the model in use; label it with that model; retest on upgrade |
 | ⚪ **Tool-checkable** | Formatting, lint, naming, anything a tool can verify | Set up the linter, hook or CI check, then cut |
 | ⚫ **Model patch** | A fix for how the agent itself once misbehaved, or a nudge like "think hard" | Retest; cut if the mistake does not come back |
 | 🔴 **Descriptive bloat** | Project description, tech stack list, folder structure, philosophy | Cut or move to referenced doc |
@@ -121,7 +128,27 @@ the failure would also catch a competent engineer who is new to this codebase.
   mistake comes back. Never delete these silently; list them for the user.
 
 Effort nudges ("think hard", "be thorough", "take your time") are ⚫ with no
-retest needed: effort is set with the effort level now, so cut them.
+retest needed: effort is set with the effort level now, so cut them. So are old
+writing rules meant to save tokens ("sacrifice grammar", "be extremely concise",
+"no preamble"): they make a current model's replies hard to read.
+
+**Telling ⚫ from 🔶.** A model patch corrects a mistake. A working-style line
+states how the user wants the work done, and it is theirs to keep:
+
+- how much to check ("Run the tests for what you changed, once, and the full
+  suite once at the end. For a migration or a bug that is hard to reproduce,
+  check as much as you need to.")
+- how far to go ("Do what I asked. List other work worth doing at the end and
+  leave it alone.")
+- when to report ("Give a short update when you start a major part, change the
+  plan, or launch something slow.")
+
+These lines are tuned to a model all the same. One model checks too little by
+default and the next checks more and takes longer, so a cap written for one can
+be wrong for its successor, and effort levels do not carry over between models
+either. Keep 🔶 lines together under one heading that names the model they were
+tuned for, so the next audit knows what to retest. Where a file has none and the
+user complains that the agent is slow, over-eager or silent, propose them.
 
 ### Step 3: Rewrite what stays
 
@@ -174,6 +201,9 @@ Use this structure, leaving out any heading that has no entries:
 ### ⚫ Retest these
 [line] — the mistake it patched, and a task that would show whether it returns
 
+### 🔶 Working-style lines
+[line] — keep | propose, and the model it is tuned for
+
 ### 🟡 Compress or reword these sections (saves ~N lines)
 [section name] — current vs. rewritten version side-by-side
 
@@ -216,6 +246,8 @@ These categories justify tokens:
 **The exact commands**
 - The command that runs the tests, the linter, the app. The agent cannot guess
   `mise exec -- bin/ci` from the code.
+- The way to check a result: the score, the failing test, the number to beat.
+  A goal with a check lets the agent choose its own steps.
 
 **Workflow gates that prevent wasted effort**
 - "Plan before coding — present plan, wait for approval"
